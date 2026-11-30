@@ -35,6 +35,7 @@
         "models/tiny_face_detector_model.bin",
         "models/age_gender_model-weights_manifest.json",
         "models/age_gender_model.bin",
+        "fake-video.mp4",
         "fake-avatar.jpg"
       ],
       "matches": ["https://umingle.com/*", "https://www.umingle.com/*"]

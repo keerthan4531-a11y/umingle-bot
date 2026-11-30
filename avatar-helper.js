@@ -4,12 +4,15 @@
 // ============================================================
 
 (function () {
+  const videoUrl = chrome.runtime.getURL('fake-video.mp4');
+
   function sendSettings(cfg) {
     window.dispatchEvent(
       new CustomEvent('__umingle_settings__', {
         detail: {
           fakeCamEnabled: cfg.fakeCamEnabled !== false,
           avatarUrl: cfg.customAvatarDataUrl || null,
+          videoUrl,
         },
       })
     );

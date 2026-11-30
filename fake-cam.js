@@ -21,7 +21,31 @@
   let fakeCamEnabled = true;
   let customImage = null;
   let customImageLoaded = false;
+  let fakeVideo = null;
+  let fakeVideoReady = false;
   let t = 0;
+
+  function loadFakeVideo(url) {
+    if (!url || (fakeVideo && fakeVideo.src === url)) return;
+    console.log(TAG, '🎬 Loading fake loop video...');
+    const vid = document.createElement('video');
+    vid.crossOrigin = 'anonymous';
+    vid.loop = true;
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.autoplay = true;
+    vid.src = url;
+    vid.addEventListener('canplay', () => {
+      fakeVideo = vid;
+      fakeVideoReady = true;
+      vid.play().catch((err) => console.warn(TAG, 'Video play deferred:', err.message));
+      console.log(TAG, '✅ Fake loop video ready:', vid.videoWidth + 'x' + vid.videoHeight);
+    });
+    vid.addEventListener('error', () => {
+      console.warn(TAG, '⚠️ Could not load fake video');
+    });
+    vid.load();
+  }
 
   function loadAvatarUrl(url) {
     if (!url) {
@@ -45,12 +69,15 @@
     img.src = url;
   }
 
-  // ── Listen for settings & custom avatar from isolated world ─
+  // ── Listen for settings & custom media from isolated world ─
   window.addEventListener('__umingle_settings__', (e) => {
     const detail = e.detail || {};
     if (typeof detail.fakeCamEnabled === 'boolean') {
       fakeCamEnabled = detail.fakeCamEnabled;
       console.log(TAG, 'Fake camera enabled:', fakeCamEnabled);
+    }
+    if (detail.videoUrl) {
+      loadFakeVideo(detail.videoUrl);
     }
     if ('avatarUrl' in detail) {
       loadAvatarUrl(detail.avatarUrl);
@@ -61,30 +88,33 @@
     loadAvatarUrl(e.detail);
   });
 
+  function drawCoverFit(source, srcW, srcH) {
+    const srcRatio = srcW / srcH;
+    const canvasRatio = W / H;
+    let sx = 0, sy = 0, sw = srcW, sh = srcH;
+    if (srcRatio > canvasRatio) {
+      sw = srcH * canvasRatio;
+      sx = (srcW - sw) / 2;
+    } else {
+      sh = srcW / canvasRatio;
+      sy = (srcH - sh) / 2;
+    }
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, W, H);
+  }
+
   // ── Draw loop — runs continuously on the canvas ─────────────
   function drawFrame() {
     t += 0.015;
 
     if (customImageLoaded && customImage) {
-      // Draw the custom image, cover-fit
-      const imgRatio = customImage.width / customImage.height;
-      const canvasRatio = W / H;
-      let sx = 0, sy = 0, sw = customImage.width, sh = customImage.height;
-      if (imgRatio > canvasRatio) {
-        sw = customImage.height * canvasRatio;
-        sx = (customImage.width - sw) / 2;
-      } else {
-        sh = customImage.width / canvasRatio;
-        sy = (customImage.height - sh) / 2;
-      }
-      ctx.drawImage(customImage, sx, sy, sw, sh, 0, 0, W, H);
-
-      // Subtle breathing animation overlay (so it doesn't look like a frozen image)
+      drawCoverFit(customImage, customImage.width, customImage.height);
       const alpha = 0.02 + 0.01 * Math.sin(t * 2);
       ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
       ctx.fillRect(0, 0, W, H);
+    } else if (fakeVideoReady && fakeVideo && fakeVideo.readyState >= 2) {
+      if (fakeVideo.paused) fakeVideo.play().catch(() => {});
+      drawCoverFit(fakeVideo, fakeVideo.videoWidth, fakeVideo.videoHeight);
     } else {
-      // Default: dark room-like animated gradient
       drawDefaultScene();
     }
 
