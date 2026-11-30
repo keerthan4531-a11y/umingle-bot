@@ -18,15 +18,18 @@
   canvas.height = H;
   const ctx = canvas.getContext('2d');
 
+  let fakeCamEnabled = true;
   let customImage = null;
   let customImageLoaded = false;
   let t = 0;
 
-  // ── Listen for custom avatar URL from isolated-world helper ─
-  window.addEventListener('__umingle_avatar_url__', (e) => {
-    const url = e.detail;
-    if (!url) return;
-    console.log(TAG, 'Loading custom avatar from', url);
+  function loadAvatarUrl(url) {
+    if (!url) {
+      customImage = null;
+      customImageLoaded = false;
+      return;
+    }
+    console.log(TAG, 'Loading custom avatar...');
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -34,8 +37,28 @@
       customImageLoaded = true;
       console.log(TAG, '✅ Custom avatar loaded:', img.width + 'x' + img.height);
     };
-    img.onerror = () => console.warn(TAG, '⚠️ Could not load avatar image, using default animation');
+    img.onerror = () => {
+      customImage = null;
+      customImageLoaded = false;
+      console.warn(TAG, '⚠️ Could not load avatar image, using default animation');
+    };
     img.src = url;
+  }
+
+  // ── Listen for settings & custom avatar from isolated world ─
+  window.addEventListener('__umingle_settings__', (e) => {
+    const detail = e.detail || {};
+    if (typeof detail.fakeCamEnabled === 'boolean') {
+      fakeCamEnabled = detail.fakeCamEnabled;
+      console.log(TAG, 'Fake camera enabled:', fakeCamEnabled);
+    }
+    if ('avatarUrl' in detail) {
+      loadAvatarUrl(detail.avatarUrl);
+    }
+  });
+
+  window.addEventListener('__umingle_avatar_url__', (e) => {
+    loadAvatarUrl(e.detail);
   });
 
   // ── Draw loop — runs continuously on the canvas ─────────────
@@ -117,8 +140,8 @@
 
   // ── Override getUserMedia ───────────────────────────────────
   navigator.mediaDevices.getUserMedia = async function (constraints) {
-    // Only intercept if video is requested
-    if (!constraints || !constraints.video) {
+    // Only intercept if fakeCam is enabled AND video is requested
+    if (!fakeCamEnabled || !constraints || !constraints.video) {
       return origGetUserMedia(constraints);
     }
 

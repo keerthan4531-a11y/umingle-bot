@@ -8,6 +8,7 @@
 
   // ── Config ──────────────────────────────────────────────────
   const CONFIG = {
+    autoSkipEnabled:   true,      // toggled live via popup
     scanIntervalMs:    200,       // how often to scan the remote video (ms)
     confidenceThresh:  0.72,      // instant skip if male confidence >= 72%
     streakThresh:      0.60,      // or skip if 2 consecutive scans are male >= 60%
@@ -19,6 +20,27 @@
     maxRetries:        3,         // retries if model load fails
     debugMode:         true,      // set false to silence console logs
   };
+
+  // Sync settings from extension popup
+  if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+    chrome.storage.local.get(
+      { autoSkipEnabled: true, confidenceThresh: 0.72 },
+      (cfg) => {
+        CONFIG.autoSkipEnabled = cfg.autoSkipEnabled;
+        CONFIG.confidenceThresh = cfg.confidenceThresh;
+      }
+    );
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes.autoSkipEnabled) {
+        CONFIG.autoSkipEnabled = changes.autoSkipEnabled.newValue;
+        showBanner(CONFIG.autoSkipEnabled ? '✅ Scanning active' : '⏸️ Auto-skip paused');
+      }
+      if (changes.confidenceThresh) {
+        CONFIG.confidenceThresh = changes.confidenceThresh.newValue;
+      }
+    });
+  }
 
   // ── Logging helper ─────────────────────────────────────────
   const TAG = '[UmingleFilter]';
@@ -128,6 +150,8 @@
   let maleStreak = 0;
 
   async function scanOnce() {
+    if (!CONFIG.autoSkipEnabled) return;
+
     // Safety watchdog: if a previous scan hung for >5s, unlock it
     if (scanning) {
       if (Date.now() - scanStartedAt > 5000) {

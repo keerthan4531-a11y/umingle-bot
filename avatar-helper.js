@@ -1,22 +1,48 @@
 // ============================================================
-//  Passes the avatar image URL from isolated world to main world.
-//  Runs at document_start in ISOLATED world (has chrome.runtime).
+//  Passes saved settings & custom avatar from ISOLATED world
+//  to MAIN world (fake-cam.js).
 // ============================================================
 
 (function () {
-  const avatarUrl = chrome.runtime.getURL('fake-avatar.jpg');
+  function sendSettings(cfg) {
+    window.dispatchEvent(
+      new CustomEvent('__umingle_settings__', {
+        detail: {
+          fakeCamEnabled: cfg.fakeCamEnabled !== false,
+          avatarUrl: cfg.customAvatarDataUrl || null,
+        },
+      })
+    );
+  }
 
-  // Check if the avatar file exists by trying to fetch it
-  fetch(avatarUrl, { method: 'HEAD' })
-    .then(res => {
-      if (res.ok) {
-        console.log('[AvatarHelper] Custom avatar found, sending URL to fake-cam');
-        window.dispatchEvent(new CustomEvent('__umingle_avatar_url__', { detail: avatarUrl }));
+  chrome.storage.local.get(
+    { fakeCamEnabled: true, customAvatarDataUrl: null },
+    (cfg) => {
+      if (cfg.customAvatarDataUrl) {
+        sendSettings(cfg);
       } else {
-        console.log('[AvatarHelper] No custom avatar (fake-avatar.jpg) — using default animation');
+        // Optional fallback: check if fake-avatar.jpg exists in extension root
+        const fallbackUrl = chrome.runtime.getURL('fake-avatar.jpg');
+        fetch(fallbackUrl, { method: 'HEAD' })
+          .then((res) => {
+            sendSettings({
+              fakeCamEnabled: cfg.fakeCamEnabled,
+              customAvatarDataUrl: res.ok ? fallbackUrl : null,
+            });
+          })
+          .catch(() => sendSettings(cfg));
       }
-    })
-    .catch(() => {
-      console.log('[AvatarHelper] No custom avatar — using default animation');
-    });
+    }
+  );
+
+  // Live updates when user changes settings in popup
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes.fakeCamEnabled || changes.customAvatarDataUrl) {
+      chrome.storage.local.get(
+        { fakeCamEnabled: true, customAvatarDataUrl: null },
+        sendSettings
+      );
+    }
+  });
 })();
