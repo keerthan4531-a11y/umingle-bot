@@ -47,7 +47,7 @@
         "fake-video.mp4",
         "fake-avatar.jpg"
       ],
-      "matches": ["https://umingle.com/video/*", "https://www.umingle.com/video/*"]
+      "matches": ["https://umingle.com/*", "https://www.umingle.com/*"]
     }
   ]
 }
