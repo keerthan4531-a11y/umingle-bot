@@ -17,22 +17,7 @@
 
   chrome.storage.local.get(
     { fakeCamEnabled: true, customAvatarDataUrl: null },
-    (cfg) => {
-      if (cfg.customAvatarDataUrl) {
-        sendSettings(cfg);
-      } else {
-        // Optional fallback: check if fake-avatar.jpg exists in extension root
-        const fallbackUrl = chrome.runtime.getURL('fake-avatar.jpg');
-        fetch(fallbackUrl, { method: 'HEAD' })
-          .then((res) => {
-            sendSettings({
-              fakeCamEnabled: cfg.fakeCamEnabled,
-              customAvatarDataUrl: res.ok ? fallbackUrl : null,
-            });
-          })
-          .catch(() => sendSettings(cfg));
-      }
-    }
+    sendSettings
   );
 
   // Live updates when user changes settings in popup
