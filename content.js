@@ -151,6 +151,7 @@
 
   async function scanOnce() {
     if (!CONFIG.autoSkipEnabled) return;
+    if (!location.pathname.startsWith('/video')) return;
 
     // Safety watchdog: if a previous scan hung for >5s, unlock it
     if (scanning) {
@@ -198,9 +199,9 @@
         );
         detections = await Promise.race([detectPromise, timeoutPromise]);
       } catch (detectErr) {
-        // This often means a CORS/tainted-canvas issue or hung WebGL frame
+        // Use warn (not console.error) so transient timeouts don't trigger Chrome's Extension Error badge
         if (scanCount % 10 === 1 || detectErr.message?.includes('timeout')) {
-          error('🛑 Face detection error:', detectErr.message || detectErr);
+          warn('⚠️ Face detection skipped:', detectErr.message || detectErr);
         }
         return;
       }

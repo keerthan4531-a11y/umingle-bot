@@ -11,19 +11,19 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://umingle.com/*", "https://www.umingle.com/*"],
+      "matches": ["https://umingle.com/video/*", "https://www.umingle.com/video/*"],
       "js": ["fake-cam.js"],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["https://umingle.com/*", "https://www.umingle.com/*"],
+      "matches": ["https://umingle.com/video/*", "https://www.umingle.com/video/*"],
       "js": ["avatar-helper.js"],
       "run_at": "document_start",
       "world": "ISOLATED"
     },
     {
-      "matches": ["https://umingle.com/*", "https://www.umingle.com/*"],
+      "matches": ["https://umingle.com/video/*", "https://www.umingle.com/video/*"],
       "js": ["libs/face-api.js", "content.js"],
       "run_at": "document_idle"
     }
@@ -38,7 +38,7 @@
         "fake-video.mp4",
         "fake-avatar.jpg"
       ],
-      "matches": ["https://umingle.com/*", "https://www.umingle.com/*"]
+      "matches": ["https://umingle.com/video/*", "https://www.umingle.com/video/*"]
     }
   ]
 }
