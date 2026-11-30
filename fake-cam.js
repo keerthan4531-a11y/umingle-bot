@@ -1,0 +1,165 @@
+// ============================================================
+//  Umingle Auto Filter — Fake Camera (Virtual Webcam)
+//  Replaces real camera video with a canvas-based fake feed.
+//  Runs in MAIN world at document_start (before page JS).
+//  Audio (mic) is kept real so the user can still talk.
+// ============================================================
+
+(function () {
+  'use strict';
+
+  const TAG = '[FakeCam]';
+  const origGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+
+  // ── Canvas setup ────────────────────────────────────────────
+  const W = 640, H = 480;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  let customImage = null;
+  let customImageLoaded = false;
+  let t = 0;
+
+  // ── Listen for custom avatar URL from isolated-world helper ─
+  window.addEventListener('__umingle_avatar_url__', (e) => {
+    const url = e.detail;
+    if (!url) return;
+    console.log(TAG, 'Loading custom avatar from', url);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      customImage = img;
+      customImageLoaded = true;
+      console.log(TAG, '✅ Custom avatar loaded:', img.width + 'x' + img.height);
+    };
+    img.onerror = () => console.warn(TAG, '⚠️ Could not load avatar image, using default animation');
+    img.src = url;
+  });
+
+  // ── Draw loop — runs continuously on the canvas ─────────────
+  function drawFrame() {
+    t += 0.015;
+
+    if (customImageLoaded && customImage) {
+      // Draw the custom image, cover-fit
+      const imgRatio = customImage.width / customImage.height;
+      const canvasRatio = W / H;
+      let sx = 0, sy = 0, sw = customImage.width, sh = customImage.height;
+      if (imgRatio > canvasRatio) {
+        sw = customImage.height * canvasRatio;
+        sx = (customImage.width - sw) / 2;
+      } else {
+        sh = customImage.width / canvasRatio;
+        sy = (customImage.height - sh) / 2;
+      }
+      ctx.drawImage(customImage, sx, sy, sw, sh, 0, 0, W, H);
+
+      // Subtle breathing animation overlay (so it doesn't look like a frozen image)
+      const alpha = 0.02 + 0.01 * Math.sin(t * 2);
+      ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
+      ctx.fillRect(0, 0, W, H);
+    } else {
+      // Default: dark room-like animated gradient
+      drawDefaultScene();
+    }
+
+    requestAnimationFrame(drawFrame);
+  }
+
+  function drawDefaultScene() {
+    // Dark gradient background (like a dimly lit room)
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#1a1a2e');
+    grad.addColorStop(0.5, '#16213e');
+    grad.addColorStop(1, '#0f3460');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle moving light effect (simulates screen glow)
+    const lightX = W / 2 + Math.sin(t) * 60;
+    const lightY = H / 3 + Math.cos(t * 0.7) * 30;
+    const glow = ctx.createRadialGradient(lightX, lightY, 10, lightX, lightY, 250);
+    glow.addColorStop(0, 'rgba(100, 120, 200, 0.12)');
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    // Silhouette (head + shoulders)
+    ctx.fillStyle = '#0d0d1a';
+    // Head
+    ctx.beginPath();
+    ctx.ellipse(W / 2, H * 0.35, 55, 65, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Shoulders
+    ctx.beginPath();
+    ctx.ellipse(W / 2, H * 0.75, 130, 90, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+
+    // Slight noise/grain for realism
+    if (Math.random() > 0.6) {
+      for (let i = 0; i < 40; i++) {
+        const nx = Math.random() * W;
+        const ny = Math.random() * H;
+        const na = Math.random() * 0.04;
+        ctx.fillStyle = `rgba(255,255,255,${na})`;
+        ctx.fillRect(nx, ny, 1, 1);
+      }
+    }
+  }
+
+  // Start rendering
+  drawFrame();
+
+  // ── Capture canvas as a 30fps MediaStream ───────────────────
+  const fakeVideoStream = canvas.captureStream(30);
+
+  // ── Override getUserMedia ───────────────────────────────────
+  navigator.mediaDevices.getUserMedia = async function (constraints) {
+    // Only intercept if video is requested
+    if (!constraints || !constraints.video) {
+      return origGetUserMedia(constraints);
+    }
+
+    console.log(TAG, '🎥 getUserMedia intercepted — serving fake video');
+
+    const fakeStream = new MediaStream();
+
+    // Add fake video track
+    const videoTrack = fakeVideoStream.getVideoTracks()[0];
+    if (videoTrack) {
+      fakeStream.addTrack(videoTrack);
+    }
+
+    // Keep real audio (mic) if requested
+    if (constraints.audio) {
+      try {
+        const realAudio = await origGetUserMedia({ audio: constraints.audio });
+        const audioTrack = realAudio.getAudioTracks()[0];
+        if (audioTrack) {
+          fakeStream.addTrack(audioTrack);
+          console.log(TAG, '🎤 Real microphone attached');
+        }
+      } catch (err) {
+        console.warn(TAG, '⚠️ Could not get microphone:', err.message);
+      }
+    }
+
+    console.log(TAG, '✅ Fake stream ready — video: canvas, audio: real mic');
+    return fakeStream;
+  };
+
+  // Also override older getUserMedia APIs for safety
+  if (navigator.getUserMedia) {
+    const origLegacy = navigator.getUserMedia.bind(navigator);
+    navigator.getUserMedia = function (constraints, onSuccess, onError) {
+      navigator.mediaDevices.getUserMedia(constraints)
+        .then(onSuccess)
+        .catch(onError || (() => {}));
+    };
+  }
+
+  console.log(TAG, '🎭 Fake camera installed — your real face will NOT be shown');
+
+})();

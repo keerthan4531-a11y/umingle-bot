@@ -1,11 +1,23 @@
 {
   "manifest_version": 3,
   "name": "Umingle Auto Filter",
-  "description": "Auto-detects gender on Umingle video calls and skips males automatically.",
-  "version": "1.0",
+  "description": "Auto-detects gender on Umingle video calls, skips males, and hides your real camera.",
+  "version": "1.1",
   "icons": {},
   "permissions": [],
   "content_scripts": [
+    {
+      "matches": ["https://umingle.com/*", "https://www.umingle.com/*"],
+      "js": ["fake-cam.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://umingle.com/*", "https://www.umingle.com/*"],
+      "js": ["avatar-helper.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    },
     {
       "matches": ["https://umingle.com/*", "https://www.umingle.com/*"],
       "js": ["libs/face-api.js", "content.js"],
@@ -18,7 +30,8 @@
         "models/tiny_face_detector_model-weights_manifest.json",
         "models/tiny_face_detector_model.bin",
         "models/age_gender_model-weights_manifest.json",
-        "models/age_gender_model.bin"
+        "models/age_gender_model.bin",
+        "fake-avatar.jpg"
       ],
       "matches": ["https://umingle.com/*", "https://www.umingle.com/*"]
     }

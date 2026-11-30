@@ -8,10 +8,14 @@
 
   // ── Config ──────────────────────────────────────────────────
   const CONFIG = {
-    scanIntervalMs:    500,       // how often to scan the remote video
-    confidenceThresh:  0.85,      // minimum gender confidence to act
-    skipDelayMin:      1200,      // random delay before clicking Next (ms)
-    skipDelayMax:      2000,
+    scanIntervalMs:    200,       // how often to scan the remote video (ms)
+    confidenceThresh:  0.72,      // instant skip if male confidence >= 72%
+    streakThresh:      0.60,      // or skip if 2 consecutive scans are male >= 60%
+    streakRequired:    2,
+    skipDelayMin:      0,         // instant skip (0 ms delay)
+    skipDelayMax:      0,
+    skipCooldownMs:    800,       // wait after skipping so next person isn't skipped by stale frame
+    inputSize:         224,       // TinyFaceDetector size (224 = accurate + fast)
     maxRetries:        3,         // retries if model load fails
     debugMode:         true,      // set false to silence console logs
   };
@@ -95,24 +99,46 @@
   }
 
   function isVideoReady(video) {
-    return (
-      video &&
-      video.readyState >= 2 &&       // HAVE_CURRENT_DATA or more
-      video.videoWidth > 0 &&
-      video.videoHeight > 0 &&
-      !video.paused &&
-      !video.ended
-    );
+    if (
+      !video ||
+      video.readyState < 2 ||
+      video.videoWidth === 0 ||
+      video.videoHeight === 0 ||
+      video.paused ||
+      video.ended
+    ) {
+      return false;
+    }
+
+    // Ignore frozen/ended WebRTC stream after stranger disconnects
+    if (video.srcObject && typeof video.srcObject.getVideoTracks === 'function') {
+      const tracks = video.srcObject.getVideoTracks();
+      if (tracks.length > 0 && !tracks.some(t => t.readyState === 'live')) {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   // ── Core scan loop ─────────────────────────────────────────
   let scanning = false;
-
+  let scanStartedAt = 0;
   let scanCount = 0;
+  let maleStreak = 0;
 
   async function scanOnce() {
-    if (scanning) return;         // prevent overlapping scans
+    // Safety watchdog: if a previous scan hung for >5s, unlock it
+    if (scanning) {
+      if (Date.now() - scanStartedAt > 5000) {
+        warn('⚠️ Previous scan hung >5s — resetting lock');
+        scanning = false;
+      } else {
+        return;                   // prevent overlapping scans
+      }
+    }
     scanning = true;
+    scanStartedAt = Date.now();
     scanCount++;
 
     try {
@@ -134,23 +160,29 @@
       }
 
       if (!video || !isVideoReady(video)) {
+        maleStreak = 0;
         return;                   // nothing to scan yet
       }
 
       let detections;
       try {
-        detections = await faceapi
-          .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
+        const detectPromise = faceapi
+          .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: CONFIG.inputSize, scoreThreshold: 0.5 }))
           .withAgeAndGender();
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Detection timeout (3s)')), 3000)
+        );
+        detections = await Promise.race([detectPromise, timeoutPromise]);
       } catch (detectErr) {
-        // This often means a CORS/tainted-canvas issue with the video
-        if (scanCount % 20 === 1) {
-          error('🛑 Face detection threw error (CORS/canvas issue?):', detectErr.message || detectErr);
+        // This often means a CORS/tainted-canvas issue or hung WebGL frame
+        if (scanCount % 10 === 1 || detectErr.message?.includes('timeout')) {
+          error('🛑 Face detection error:', detectErr.message || detectErr);
         }
         return;
       }
 
       if (!detections || detections.length === 0) {
+        maleStreak = 0;
         if (scanCount % 20 === 1) log('No face detected (scan #' + scanCount + ')');
         return;
       }
@@ -164,12 +196,26 @@
       log(`Detected: ${gender} (${(genderProbability * 100).toFixed(1)}%) age≈${Math.round(age)}`);
       showBanner(`👁️ ${gender} ${(genderProbability * 100).toFixed(0)}% | age≈${Math.round(age)}`);
 
-      if (gender === 'male' && genderProbability >= CONFIG.confidenceThresh) {
-        log(`🚫 Male detected (${(genderProbability * 100).toFixed(1)}%) — skipping in a moment…`);
-        const delay = randomDelay();
-        await sleep(delay);
-        clickNext();
+      if (gender === 'male') {
+        if (genderProbability >= CONFIG.streakThresh) {
+          maleStreak++;
+        } else {
+          maleStreak = 0;
+        }
+
+        const shouldSkip =
+          genderProbability >= CONFIG.confidenceThresh ||
+          maleStreak >= CONFIG.streakRequired;
+
+        if (shouldSkip) {
+          log(`🚫 Male detected (${(genderProbability * 100).toFixed(1)}%, streak=${maleStreak}) — skipping…`);
+          maleStreak = 0;
+          await sleep(randomDelay());
+          await clickNext();
+          await sleep(CONFIG.skipCooldownMs);
+        }
       } else if (gender === 'female') {
+        maleStreak = 0;
         log(`✅ Female detected (${(genderProbability * 100).toFixed(1)}%) — staying.`);
       }
 
@@ -180,13 +226,46 @@
     }
   }
 
-  function clickNext() {
+  function triggerRealClick(el) {
+    const opts = { bubbles: true, cancelable: true, view: window };
+    el.dispatchEvent(new PointerEvent('pointerdown', opts));
+    el.dispatchEvent(new MouseEvent('mousedown', opts));
+    el.dispatchEvent(new PointerEvent('pointerup', opts));
+    el.dispatchEvent(new MouseEvent('mouseup', opts));
+    el.click();
+  }
+
+  async function clickNext() {
     const btn = findNextButton();
-    if (btn) {
-      log('⏭️ Clicking Next/Skip button');
-      btn.click();
-    } else {
+    if (!btn) {
       warn('Could not find Next/Skip button — check DOM selectors!');
+      return;
+    }
+
+    const label = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+    const lower = label.toLowerCase();
+
+    if (btn.disabled) {
+      warn(`⏭️ Next button found ("${label}") but it is disabled!`);
+      return;
+    }
+
+    // Don't click if it's in "Start" state (no active call)
+    if (btn.classList.contains('new') || lower.startsWith('start')) {
+      log(`⏸️ Skip button is in "${label}" state — not clicking.`);
+      return;
+    }
+
+    log(`⏭️ Clicking Next/Skip button ("${label}")`);
+    triggerRealClick(btn);
+
+    // Umingle uses a 2-step confirm: Skip/Stop -> Really? -> Next
+    // Check after a tiny delay if it switched to "Really?" and confirm immediately
+    await sleep(80);
+    const updatedLabel = (btn.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (btn.classList.contains('really') || updatedLabel.includes('really')) {
+      log('⏭️ Confirming "Really?" second click');
+      triggerRealClick(btn);
     }
   }
 
