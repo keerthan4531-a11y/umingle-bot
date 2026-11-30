@@ -1,6 +1,7 @@
 (function () {
   'use strict';
 
+  const textBotEl  = document.getElementById('textBotEnabled');
   const autoSkipEl = document.getElementById('autoSkipEnabled');
   const threshEl   = document.getElementById('confidenceThresh');
   const threshVal  = document.getElementById('threshVal');
@@ -31,12 +32,14 @@
   // Load saved settings
   chrome.storage.local.get(
     {
+      textBotEnabled: true,
       autoSkipEnabled: true,
       confidenceThresh: 0.72,
       fakeCamEnabled: true,
       customAvatarDataUrl: null,
     },
     (cfg) => {
+      textBotEl.checked = cfg.textBotEnabled;
       autoSkipEl.checked = cfg.autoSkipEnabled;
       const pct = Math.round(cfg.confidenceThresh * 100);
       threshEl.value = pct;
@@ -45,6 +48,11 @@
       updateAvatarUI(cfg.customAvatarDataUrl);
     }
   );
+
+  textBotEl.addEventListener('change', () => {
+    chrome.storage.local.set({ textBotEnabled: textBotEl.checked });
+    showStatus('Saved!');
+  });
 
   autoSkipEl.addEventListener('change', () => {
     chrome.storage.local.set({ autoSkipEnabled: autoSkipEl.checked });
