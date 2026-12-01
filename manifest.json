@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Insta AI DM Bot",
+  "description": "Auto-replies to incoming Instagram DMs using AI in a human-like way.",
+  "version": "1.0",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://chatgpt-proxy-chi-five.vercel.app/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Insta AI DM Bot"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.instagram.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
