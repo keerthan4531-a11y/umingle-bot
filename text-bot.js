@@ -195,19 +195,29 @@
   // ── Ask Background LLM ──────────────────────────────────────
   function askAI(messages) {
     return new Promise((resolve) => {
-      chrome.runtime.sendMessage({ type: 'CHAT_AI', messages }, (res) => {
-        if (chrome.runtime.lastError) {
-          warn('Runtime message error:', chrome.runtime.lastError.message);
-          resolve(null);
-          return;
-        }
-        if (!res || !res.ok) {
-          warn('AI API error:', res?.error || 'unknown');
-          resolve(null);
-          return;
-        }
-        resolve(res.reply);
-      });
+      if (typeof chrome === 'undefined' || !chrome.runtime?.id) {
+        warn('Extension reloaded — please refresh this tab.');
+        resolve(null);
+        return;
+      }
+      try {
+        chrome.runtime.sendMessage({ type: 'CHAT_AI', messages }, (res) => {
+          if (chrome.runtime.lastError) {
+            warn('Runtime message error:', chrome.runtime.lastError.message);
+            resolve(null);
+            return;
+          }
+          if (!res || !res.ok) {
+            warn('AI API error:', res?.error || 'unknown');
+            resolve(null);
+            return;
+          }
+          resolve(res.reply);
+        });
+      } catch (err) {
+        warn('sendMessage failed (refresh tab):', err?.message || err);
+        resolve(null);
+      }
     });
   }
 
